@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Obby Multijugador</title>
+
+<style>
+
+body{
+margin:0;
+overflow:hidden;
+background:#87CEEB;
+font-family:sans-serif
+}
+
+#ui{
+position:absolute;
+top:10px;
+left:10px;
+background:#000a;
+color:white;
+padding:10px;
+border-radius:8px
+}
+
+#chat{
+position:absolute;
+bottom:10px;
+left:10px;
+width:260px;
+background:#000a;
+padding:8px;
+border-radius:6px
+}
+
+#mensajes{
+height:120px;
+overflow:auto;
+color:#0f0;
+font-size:13px
+}
+
+#chat input{
+width:100%;
+background:#111;
+color:white;
+border:none;
+padding:6px
+}
+
+#coins{
+position:absolute;
+top:10px;
+right:10px;
+background:#000a;
+color:yellow;
+padding:8px;
+border-radius:8px
+}
+
+</style>
+</head>
+
+<body>
+
+<div id="ui">
+Tu ID: <span id="miID">...</span><br>
+<input id="idAmigo" placeholder="ID amigo">
+<button onclick="conectar()">Conectar</button>
+</div>
+
+<div id="coins">🪙 0</div>
+
+<div id="chat">
+<div id="mensajes"></div>
+<input id="inputChat" placeholder="Enter para hablar">
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://unpkg.com/peerjs@1.3.1/dist/peerjs.min.js"></script>
+
+<script>
+
+/* RED */
+
+const peer = new Peer()
+const conexiones = []
+const jugadores = {}
+
+peer.on("open",id=>{
+document.getElementById("miID").innerText=id
+})
+
+peer.on("connection",conn=>{
+agregarConexion(conn)
+})
+
+function conectar(){
+
+let id=document.getElementById("idAmigo").value
+let conn=peer.connect(id)
+agregarConexion(conn)
+
+}
+
+function agregarConexion(conn){
+
+conexiones.push(conn)
+
+conn.on("data",data=>{
+
+if(data.tipo==="pos"){
+
+let jugador=jugadores[data.id]
+
+if(!jugador){
+
+jugador=new THREE.Mesh(
+new THREE.BoxGeometry(1,1,1),
+new THREE.MeshPhongMaterial({color:0xff0000})
+)
+
+scene.add(jugador)
+jugadores[data.id]=jugador
+
+}
+
+jugador.position.set(data.x,data.y,data.z)
+
+}
+
+if(data.tipo==="chat"){
+
+mensajes.innerHTML+="<div style='color:yellow'>"+data.msg+"</div>"
+
+}
+
+})
+
+}
+
+/* MOTOR */
+
+const scene=new THREE.Scene()
+
+const camera=new THREE.PerspectiveCamera(
+75,
+window.innerWidth/window.innerHeight,
+0.1,
+1000
+)
+
+const renderer=new THREE.WebGLRenderer()
+renderer.setSize(window.innerWidth,window.innerHeight)
+document.body.appendChild(renderer.domElement)
+
+scene.add(new THREE.AmbientLight(0xffffff,1))
+
+/* jugador */
+
+const player=new THREE.Mesh(
+new THREE.BoxGeometry(1,1,1),
+new THREE.MeshPhongMaterial({color:0x00ffcc})
+)
+
+player.position.set(0,1,0)
+scene.add(player)
+
+/* arrays */
+
+const plataformas=[]
+const monedas=[]
+const checkpoints=[]
+const lava=[]
+
+function plataforma(x,y,z,w,d){
+
+const p=new THREE.Mesh(
+new THREE.BoxGeometry(w,1,d),
+new THREE.MeshPhongMaterial({color:0x777777})
+)
+
+p.position.set(x,y,z)
+scene.add(p)
+plataformas.push(p)
+
+}
+
+function moneda(x,y,z){
+
+const m=new THREE.Mesh(
+new THREE.SphereGeometry(0.3,10,10),
+new THREE.MeshPhongMaterial({color:0xffff00})
+)
+
+m.position.set(x,y,z)
+scene.add(m)
+monedas.push(m)
+
+}
+
+function checkpoint(x,y,z){
+
+const c=new THREE.Mesh(
+new THREE.BoxGeometry(2,0.5,2),
+new THREE.MeshPhongMaterial({color:0x00ffff})
+)
+
+c.position.set(x,y,z)
+scene.add(c)
+checkpoints.push(c)
+
+}
+
+function lavaBloque(x,y,z,w,d){
+
+const l=new THREE.Mesh(
+new THREE.BoxGeometry(w,0.4,d),
+new THREE.MeshPhongMaterial({color:0xff3300})
+)
+
+l.position.set(x,y,z)
+scene.add(l)
+lava.push(l)
+
+}
+
+/* mapa */
+
+plataforma(0,0,0,20,20)
+
+for(let i=1;i<80;i++){
+
+let x=Math.sin(i)*8
+let y=i*2
+let z=-i*5
+
+plataforma(x,y,z,3,3)
+moneda(x,y+2,z)
+
+if(i%15===0){
+checkpoint(x,y,z)
+}
+
+}
+
+lavaBloque(0,0.2,-200,40,40)
+
+/* spawn */
+
+let spawn={x:0,y:1,z:0}
+
+/* controles */
+
+const keys={}
+
+window.addEventListener("keydown",e=>keys[e.code]=true)
+window.addEventListener("keyup",e=>keys[e.code]=false)
+
+let velY=0
+let saltando=false
+let salto=0.22
+
+let coins=0
+const coinsUI=document.getElementById("coins")
+
+/* chat */
+
+const chatInput=document.getElementById("inputChat")
+const mensajes=document.getElementById("mensajes")
+
+chatInput.addEventListener("keydown",e=>{
+
+if(e.key==="Enter" && chatInput.value!==""){
+
+let msg=chatInput.value
+
+mensajes.innerHTML+="<div>Tú: "+msg+"</div>"
+
+conexiones.forEach(c=>{
+if(c.open){
+c.send({tipo:"chat",msg:msg})
+}
+})
+
+chatInput.value=""
+
+}
+
+})
+
+/* física */
+
+function fisica(){
+
+velY-=0.01
+player.position.y+=velY
+
+plataformas.forEach(p=>{
+
+const dx=Math.abs(player.position.x-p.position.x)
+const dz=Math.abs(player.position.z-p.position.z)
+const dy=player.position.y-p.position.y
+
+if(dx<p.geometry.parameters.width/2 &&
+dz<p.geometry.parameters.depth/2 &&
+dy>0 && dy<1){
+
+player.position.y=p.position.y+1
+velY=0
+saltando=false
+
+}
+
+})
+
+}
+
+/* monedas (ARREGLADO) */
+
+function monedasCheck(){
+
+for(let i=monedas.length-1;i>=0;i--){
+
+let m=monedas[i]
+
+if(player.position.distanceTo(m.position)<1){
+
+scene.remove(m)
+monedas.splice(i,1)
+
+coins++
+coinsUI.innerText="🪙 "+coins
+
+}
+
+}
+
+}
+
+/* checkpoints */
+
+function checkpointsCheck(){
+
+checkpoints.forEach(c=>{
+
+if(player.position.distanceTo(c.position)<2){
+
+spawn={
+x:c.position.x,
+y:c.position.y+2,
+z:c.position.z
+}
+
+}
+
+})
+
+}
+
+/* lava */
+
+function lavaCheck(){
+
+lava.forEach(l=>{
+
+if(player.position.distanceTo(l.position)<5){
+
+player.position.set(spawn.x,spawn.y,spawn.z)
+velY=0
+
+}
+
+})
+
+}
+
+/* vacío */
+
+function muerteVacio(){
+
+if(player.position.y<-30){
+
+player.position.set(spawn.x,spawn.y,spawn.z)
+velY=0
+
+}
+
+}
+
+/* enviar posición optimizado */
+
+setInterval(()=>{
+
+conexiones.forEach(c=>{
+
+if(c.open){
+
+c.send({
+tipo:"pos",
+id:peer.id,
+x:player.position.x,
+y:player.position.y,
+z:player.position.z
+})
+
+}
+
+})
+
+},50)
+
+/* loop */
+
+function animate(){
+
+requestAnimationFrame(animate)
+
+let speed=0.18
+
+if(keys["KeyW"])player.position.z-=speed
+if(keys["KeyS"])player.position.z+=speed
+if(keys["KeyA"])player.position.x-=speed
+if(keys["KeyD"])player.position.x+=speed
+
+if(keys["Space"] && !saltando){
+velY=salto
+saltando=true
+}
+
+fisica()
+monedasCheck()
+checkpointsCheck()
+lavaCheck()
+muerteVacio()
+
+camera.position.set(
+player.position.x,
+player.position.y+6,
+player.position.z+12
+)
+
+camera.lookAt(player.position)
+
+renderer.render(scene,camera)
+
+}
+
+animate()
+
+</script>
+
+</body>
+</html>
